@@ -11,8 +11,12 @@
 | 文件                            | 作用                                       |
 | ----------------------------- | ---------------------------------------- |
 | `wb_auto.py`                  | 云端执行主体：遍历全部账号，签到 / 领奖 / 派出 / 推飞书         |
-| `refresh_token.exe`           | 本机一次性导出 token（免 Python，双击即用）             |
+| `refresh_token.exe`           | 本机一次性导出 token（免 Python，双击即用，自动取当前登录账号） |
 | `.github/workflows/daily.yml` | 定时任务（08:10 / 14:10 / 20:10 北京时间，三时段互为备份） |
+
+> `refresh_token.exe` 为 **v2**：修复了旧版在 WorkBuddy 升级到 5.13 之后仍去读遗留旧目录
+> （`%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth`）、从而导出**上一个账号**的过期
+> token 的问题。现行凭据目录 `~/.workbuddy/auth/` 已是首选来源，旧目录只在它不存在时才回退。
 
 ## 用法
 
@@ -30,9 +34,37 @@
 
 退出登录换账号 B，再运行一次导出。每个账号重复一次，token 分别保存好。
 
+> **换账号不会串号**：程序直接读 WorkBuddy 当前使用的凭据目录，退出登录、换号、重登之后
+> 重新运行，拿到的就是新账号的 token。若当前处于未登录状态，它会明确提示「请先在 WorkBuddy
+> 登录」，而不是拿别的账号遗留的旧凭据凑数。
 
+运行结束后窗口里还会打印一行凭据信息，确认一下 uid 是不是你要导出的那个账号：
+
+```text
+[凭据] 文件: C:\Users\<你>\.workbuddy\auth\workbuddy-desktop.info
+[凭据] 账号: 文件记录 a51ebcaf-… / 令牌签发 a51ebcaf-…
+[凭据] 令牌签发时间: 2026-12-18 15:35:28（字段 accessToken）
+```
+
+两行 uid 不一致会额外提示「两者不一致！」，说明读到的并非当前登录账号。
 
 ![refresh\_token 输出](assets/refresh_token输出.jpg)
+
+### 2.1 命令行参数（可选）
+
+双击即用即可；在终端里运行或需要排查时用这些：
+
+| 参数                   | 作用                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `--list`               | 列出所有候选凭据文件、账号 uid、修改时间，用来确认「到底读到了哪一份」         |
+| `--refresh`            | 导出 `refreshToken` 而不是 `accessToken`（有效期更长，适合长期免登录）         |
+| `--gh-repo OWNER/REPO` | 装好 `gh` CLI 并 `gh auth login` 后，直接把 token 写进该仓库的 `WB_ACCESS_TOKEN` |
+| `WORKBUDDY_AUTH_FILE`  | 环境变量，指定使用哪个凭据文件（一般不需要设置）                              |
+
+```bat
+refresh_token.exe --list
+refresh_token.exe --refresh
+```
 
 ### 3. 配置两个 Secret
 
@@ -77,7 +109,9 @@ Actions 页签左侧选本 workflow → **Run workflow**，等十几秒，飞书
 
 
 
-* **token 约 28 天过期**：日志或飞书出现「认证被拒 / 401 / 403」，就重跑 `refresh_token.exe`，把对应账号的 token 更新进 `WB_ACCOUNTS`。
+* **token 约 28 天过期**：日志或飞书出现「认证被拒 / 401 / 403」，就重跑 `refresh_token.exe`，把对应账号的 token 更新进 `WB_ACCOUNTS`；若希望有效期更长，可改用 `refresh_token.exe --refresh` 导出的 `refreshToken`。
+
+* **导出前先确认账号**：`refresh_token.exe` 会打印凭据来源文件、账号 uid 与令牌签发时间。若提示「两者不一致」或 uid 不是你想要的账号，多半是本机 WorkBuddy 还没切过去——先在 WorkBuddy 里切好账号再导出。
 
 * **账号建议 10\~20 以内**：单 job 超时 20 分钟、单个 Secret 48 KB、飞书单条消息体 20 KB，再多就要拆仓库或拆卡片。
 
