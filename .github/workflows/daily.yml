@@ -50,9 +50,12 @@ jobs:
       - name: 执行签到与派猫猫（全部账号）
         id: run
         env:
-          # 多账号：JSON，形如 {"主号":"token1","小号":"token2"}
+          # 一号一个 Secret：任意名为 WB_TOKEN_<账号名> 的 Secret 都会被自动收集，
+          # 新增/删除账号只需在仓库 Settings → Secrets 里增删，无需改这个 workflow。
+          # 变量名 SECRETS_JSON 只在本步骤内传递，脚本只读取 WB_TOKEN_ 开头的键。
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+          # 旧方式兼容（若存在任一 WB_TOKEN_* Secret，则优先用新方式，下面两项被忽略）
           WB_ACCOUNTS: ${{ secrets.WB_ACCOUNTS }}
-          # 兼容单账号：没配 WB_ACCOUNTS 时脚本会退回这一条（未创建则该变量为空）
           WB_ACCESS_TOKEN: ${{ secrets.WB_ACCESS_TOKEN }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           WB_ENDPOINT: https://copilot.tencent.com

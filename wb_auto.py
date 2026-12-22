@@ -322,7 +322,54 @@ def _token_problem(value):
         return 'token 中间夹了空格或换行，请清理后重新粘贴'
     return None
 
+def _natural_key(text):
+    # 数字段按数值排序：让 2 排在 10 前面，其余按字符顺序
+    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', text)]
+
+def _load_individual_token_secrets():
+    """一号一个 Secret：Secret 名形如 WB_TOKEN_<账号名>，值为该账号 token。"""
+    pairs = {}
+    # GitHub Actions：workflow 用 toJSON(secrets) 把全部 Secret 以 JSON 传入
+    raw = (os.environ.get('SECRETS_JSON') or '').strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+        except ValueError as e:
+            raise ValueError('SECRETS_JSON 解析失败：%s' % e)
+        if not isinstance(data, dict):
+            raise ValueError('SECRETS_JSON 不是对象，无法读取 WB_TOKEN_* Secret')
+        for name, value in data.items():
+            if isinstance(name, str) and name.startswith('WB_TOKEN_'):
+                label = name[len('WB_TOKEN_'):].strip()
+                if label:
+                    pairs[label] = value
+    # 本地运行 / 自建 workflow：直接以环境变量形式提供 WB_TOKEN_<账号名>
+    for name, value in os.environ.items():
+        if name.startswith('WB_TOKEN_') and isinstance(value, str) and value.strip():
+            label = name[len('WB_TOKEN_'):].strip()
+            if label:
+                pairs[label] = value
+    if not pairs:
+        return None
+    accounts = []
+    for label in sorted(pairs, key=_natural_key):
+        value = pairs[label]
+        token = value if isinstance(value, str) else None
+        problem = _token_problem(token)
+        if problem:
+            log('  · 跳过账号「%s」：%s' % (label, problem))
+            continue
+        accounts.append({'name': label, 'token': token.strip()})
+    if not accounts:
+        raise ValueError('WB_TOKEN_* 形式的 Secret 全部无效：请用 refresh_token.exe 重新导出完整 token')
+    return accounts
+
 def load_accounts():
+    # 新方式优先：一号一个 Secret（WB_TOKEN_<账号名>）
+    individual = _load_individual_token_secrets()
+    if individual is not None:
+        return individual
+    # 旧方式兼容：一个 Secret 装全部账号的 JSON
     raw = (os.environ.get('WB_ACCOUNTS') or '').strip()
     if not raw:
         token = (os.environ.get('WB_ACCESS_TOKEN') or '').strip()
@@ -381,7 +428,7 @@ def main():
         log('配置错误：%s' % e)
         return 2
     if not accounts:
-        log('未配置任何账号：请设置 Secret WB_ACCOUNTS（JSON），或单账号 Secret WB_ACCESS_TOKEN')
+        log('未配置任何账号：请创建 Secret WB_TOKEN_<账号名>（一号一个），或使用旧方式 WB_ACCOUNTS（JSON）/ WB_ACCESS_TOKEN')
         return 2
     webhook = os.environ.get('FEISHU_WEBHOOK')
     endpoint = (os.environ.get('WB_ENDPOINT') or DEFAULT_ENDPOINT).rstrip('/')
